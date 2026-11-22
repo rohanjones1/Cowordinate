@@ -1,0 +1,183 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/websocket"
+)
+
+type Bounds struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+type Clues struct {
+	Across map[int]string `json:"Across"`
+	Down   map[int]string `json:"Down"`
+}
+
+type Puzzle struct {
+	Date   string `json:"date,omitempty"`
+	Clues  *Clues `json:"clues,omitempty"`
+	Title  string `json:"title"`
+	Page   int    `json:"page"`
+	Rows   int    `json:"rows"`
+	Cols   int    `json:"cols"`
+	Blocks string `json:"blocks"`
+	Bounds Bounds `json:"bounds"`
+}
+
+func (p Puzzle) valid() bool {
+	b := p.Bounds
+	if p.Date != "" {
+		if _, err := time.Parse(time.DateOnly, p.Date); err != nil {
+			return false
+		}
+	}
+	return strings.TrimSpace(p.Title) != "" && len(p.Title) <= 256 && p.Page > 0 && p.Page <= 10000 &&
+		p.Rows >= 2 && p.Rows <= 64 && p.Cols >= 2 && p.Cols <= 64 &&
+		len(p.Blocks) == p.Rows*p.Cols && strings.Contains(p.Blocks, ".") && strings.Trim(p.Blocks, ".#") == "" &&
+		b.X >= 0 && b.Y >= 0 && b.W > 0 && b.H > 0 && b.X+b.W <= 1.000001 && b.Y+b.H <= 1.000001
+}
+
+type Board struct {
+	Puzzle
+	Letters []string  `json:"letters"`
+	Updated time.Time `json:"updated"`
+}
+type cursor struct {
+	Cell      int    `json:"cell"`
+	Direction string `json:"direction"`
+}
+type peer struct {
+	id       string
+	conn     *websocket.Conn
+	queue    chan []byte
+	position *cursor
+}
+type room struct {
+	tunnel quickTunnel
+	sync.Mutex
+	board    Board
+	solution string
+	pdf      []byte
+	peers    map[*peer]bool
+}
+
+func randomID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+func packet(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// All queue operations run under the room lock, preserving snapshot/edit order.
+func (r *room) send(p *peer, data []byte) {
+	select {
+	case p.queue <- data:
+	default:
+		// A slow reader must not hold up the other solver. Expiring the
+		// connection wakes its reader and writer, which handle cleanup.
+		p.conn.SetDeadline(time.Now())
+	}
+}
+func (r *room) broadcast(v any) {
+	data := packet(v)
+	for p := range r.peers {
+		r.send(p, data)
+	}
+}
+
+type message struct {
+	Type      string `json:"type"`
+	Cell      *int   `json:"cell"`
+	Direction string `json:"direction"`
+	Value     string `json:"value"`
+}
+
+func (r *room) apply(p *peer, m message) {
+	r.Lock()
+	defer r.Unlock()
+	if m.Type == "ping" {
+		r.send(p, packet(map[string]any{"type": "pong"}))
+		return
+	}
+	if m.Type == "check" {
+		r.send(p, packet(r.check()))
+		return
+	}
+	if m.Cell == nil {
+		return
+	}
+	i := *m.Cell
+	if i < 0 || i >= len(r.board.Blocks) || r.board.Blocks[i] == '#' {
+		return
+	}
+	switch m.Type {
+	case "cursor":
+		if m.Direction != "Across" && m.Direction != "Down" {
+			return
+		}
+		p.position = &cursor{i, m.Direction}
+		r.broadcast(map[string]any{"type": "cursor", "id": p.id, "cell": i, "direction": m.Direction})
+	case "edit":
+		if m.Value != "" && (len(m.Value) != 1 || m.Value[0] < 'A' || m.Value[0] > 'Z') {
+			return
+		}
+		r.board.Letters[i] = m.Value
+		r.board.Updated = time.Now().UTC()
+		r.broadcast(map[string]any{"type": "edit", "cell": i, "value": m.Value})
+	}
+}
+func (r *room) connect(conn *websocket.Conn) {
+	conn.MaxPayloadBytes = 4096
+	p := &peer{id: randomID(), conn: conn, queue: make(chan []byte, 128)}
+	r.Lock()
+	positions := map[string]*cursor{}
+	for other := range r.peers {
+		positions[other.id] = other.position
+	}
+	r.peers[p] = true
+	r.send(p, packet(map[string]any{"type": "snapshot", "board": r.board, "self": p.id, "peers": positions, "hasSolution": r.solution != ""}))
+	r.broadcast(map[string]any{"type": "join", "id": p.id})
+	r.Unlock()
+	go func() {
+		for data := range p.queue {
+			conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := websocket.Message.Send(conn, string(data)); err != nil {
+				conn.Close()
+				return
+			}
+		}
+	}()
+	defer func() {
+		r.Lock()
+		delete(r.peers, p)
+		close(p.queue)
+		r.broadcast(map[string]any{"type": "leave", "id": p.id})
+		r.Unlock()
+		conn.Close()
+	}()
+	for {
+		conn.SetReadDeadline(time.Now().Add(100 * time.Second))
+		var m message
+		if err := websocket.JSON.Receive(conn, &m); err != nil {
+			return
+		}
+		r.apply(p, m)
+	}
+}
