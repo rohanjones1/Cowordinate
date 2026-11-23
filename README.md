@@ -36,3 +36,5 @@ If port 8080 is in use, start the host with `go run . -port 9090` and open [http
 ## Development
 
 Run `go test -race ./...` for the server tests and `node --test tests/*.test.mjs` for the browser logic tests.
+
+See [Crossplay architecture](architecture.md) for the import pipeline, room protocol, and sharing routes.
