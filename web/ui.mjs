@@ -6,6 +6,7 @@ const paths = {
   file: '<path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h5"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   folder: '<path d="M3 7V5h7l2 3h9v11H3z"/>',
   link: '<path d="m9 15 6-6m-4-3 2-2a5 5 0 0 1 7 7l-3 3m-4 4-2 2a5 5 0 0 1-7-7l3-3"/>',
   book: '<path d="M2.5 5c4-1 7-.5 9.5 1.5 2.5-2 5.5-2.5 9.5-1.5v14c-4-1-7-.5-9.5 1.5C9.5 18.5 6.5 18 2.5 19zM12 6.5v14"/>',

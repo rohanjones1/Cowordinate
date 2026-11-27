@@ -21,7 +21,7 @@ go run .
 3. Review the detected grid and clues. If the grid is off, drag an outline around it in the PDF preview, confirm the dimensions, and click any squares you need to flip between open and blocked. Choose **Create room**.
 4. Click **Copy link** and send the room link to your friend on the same Wi-Fi. To play on one computer, open the room in a second browser tab. Keep the host terminal running while you play.
 
-Click a square or a clue to start typing. Press **Tab** or **Shift+Tab** to move between unfinished clues, and press **Space** to switch between Across and Down. Filled clues turn gray. When the next day’s PDF is available, Crossplay can read its **Answer to Previous Puzzle** grid to enable **Check puzzle**. If automatic loading fails, use the room’s upload button to add that PDF. Answer checking requires a matching grid with one letter per square.
+Click a square or a clue to start typing. Press **Tab** or **Shift+Tab** to move between unfinished clues, and press **Space** to switch between Across and Down. Filled clues turn gray. When the next day’s PDF is available, Crossplay can read its **Answer to Previous Puzzle** grid to enable the **Check** menu. Check the selected square, the highlighted word, or the entire puzzle, or turn on **Auto-check** to mark errors as either player types. Check marks are visible only to the player who requested them. If automatic loading fails, use the room’s upload button to add that PDF. Answer checking requires a matching grid with one letter per square.
 
 ## Play from different networks
 

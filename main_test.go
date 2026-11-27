@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -39,7 +40,10 @@ type event struct {
 	Type                       string
 	Board                      Board
 	Incorrect                  map[int]string
-	Checked                    int
+	Checked, Total             int
+	Cells                      []int
+	Scope                      string
+	Wrong                      bool
 	HasSolution                bool
 	Self, ID, Value, Direction string
 	Cell                       int
@@ -172,6 +176,51 @@ func TestSharedRoom(t *testing.T) {
 		result := receive(t, guest, "checked")
 		if result.Checked != 1 || len(result.Incorrect) != 1 || result.Incorrect[0] != "B" {
 			t.Fatalf("unexpected check: %+v", result)
+		}
+	})
+	t.Run("scoped checks and private auto-check", func(t *testing.T) {
+		edit := func(c *websocket.Conn, cell int, value string, wantGuestMark bool) {
+			t.Helper()
+			send(t, c, map[string]any{"type": "edit", "cell": cell, "value": value})
+			hostEdit, guestEdit := receive(t, host, "edit"), receive(t, guest, "edit")
+			if hostEdit.Cell != cell || guestEdit.Cell != cell || hostEdit.Value != value || guestEdit.Value != value ||
+				hostEdit.Wrong || guestEdit.Wrong != wantGuestMark {
+				t.Fatalf("unexpected shared edit: host=%+v guest=%+v", hostEdit, guestEdit)
+			}
+		}
+		edit(guest, 1, "X", false)
+		edit(host, 3, "Y", false)
+		for _, test := range []struct {
+			scope, direction    string
+			cell, filled, total int
+			cells               []int
+			wrong               map[int]string
+		}{
+			{"square", "", 2, 0, 1, []int{2}, nil},
+			{"square", "", 3, 1, 1, []int{3}, map[int]string{3: "Y"}},
+			{"word", "Across", 1, 2, 3, []int{0, 1, 2}, map[int]string{0: "B", 1: "X"}},
+			{"word", "Down", 3, 2, 3, []int{0, 3, 6}, map[int]string{0: "B", 3: "Y"}},
+			{"puzzle", "", 0, 3, 8, nil, map[int]string{0: "B", 1: "X", 3: "Y"}},
+		} {
+			send(t, guest, map[string]any{"type": "check", "scope": test.scope, "cell": test.cell, "direction": test.direction})
+			result := receive(t, guest, "checked")
+			if result.Scope != test.scope || result.Checked != test.filled || result.Total != test.total ||
+				!slices.Equal(result.Cells, test.cells) || !maps.Equal(result.Incorrect, test.wrong) {
+				t.Fatalf("%s %s: unexpected check: %+v", test.scope, test.direction, result)
+			}
+		}
+		send(t, guest, map[string]any{"type": "auto-check", "enabled": true})
+		baseline := receive(t, guest, "auto-checked")
+		if !maps.Equal(baseline.Incorrect, map[int]string{0: "B", 1: "X", 3: "Y"}) {
+			t.Fatalf("unexpected auto-check baseline: %+v", baseline)
+		}
+		edit(host, 2, "Z", true)
+		edit(host, 2, "D", false)
+		edit(guest, 2, "Z", true)
+		send(t, guest, map[string]any{"type": "auto-check", "enabled": false})
+		edit(guest, 2, "X", false)
+		for _, cell := range []int{1, 2, 3} {
+			edit(guest, cell, "", false)
 		}
 	})
 	// Closing a socket removes only that participant's cursor.

@@ -52,23 +52,86 @@ func (a *app) setSolution(w http.ResponseWriter, r *http.Request) {
 
 type checkResult struct {
 	Type      string         `json:"type"`
+	Scope     string         `json:"scope"`
 	Available bool           `json:"available"`
+	Cells     []int          `json:"cells,omitempty"`
+	Total     int            `json:"total"`
 	Checked   int            `json:"checked"`
 	Incorrect map[int]string `json:"incorrect"`
 }
 
-// Called while the room is locked. The result contains entered letters only.
-func (r *room) check() checkResult {
-	result := checkResult{Type: "checked", Available: r.solution != "", Incorrect: make(map[int]string)}
-	if r.solution == "" {
+// Called while the room is locked. Only entered letters can be marked wrong.
+func (r *room) incorrect(i int, value string) bool {
+	return r.solution != "" && value != "" && value != string(r.solution[i])
+}
+
+func (p Puzzle) entryCells(cell int, direction string) []int {
+	stride, start, offset, length := 1, cell-cell%p.Cols, cell%p.Cols, p.Cols
+	switch direction {
+	case "Across":
+	case "Down":
+		stride, start, offset, length = p.Cols, cell%p.Cols, cell/p.Cols, p.Rows
+	default:
+		return nil
+	}
+	for offset > 0 && p.Blocks[start+(offset-1)*stride] == '.' {
+		offset--
+	}
+	var cells []int
+	for ; offset < length; offset++ {
+		i := start + offset*stride
+		if p.Blocks[i] != '.' {
+			break
+		}
+		cells = append(cells, i)
+	}
+	return cells
+}
+
+// Called while the room is locked. A nil result indicates an invalid selection.
+func (r *room) check(m message) *checkResult {
+	result := &checkResult{
+		Type: "checked", Scope: m.Scope, Available: r.solution != "",
+		Incorrect: make(map[int]string),
+	}
+	switch m.Scope {
+	case "", "puzzle":
+		result.Scope = "puzzle"
+	case "square", "word":
+		if m.Cell == nil || !r.board.openCell(*m.Cell) {
+			return nil
+		}
+		result.Cells = []int{*m.Cell}
+		if m.Scope == "word" {
+			result.Cells = r.board.entryCells(*m.Cell, m.Direction)
+			if len(result.Cells) < 2 {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	if !result.Available {
 		return result
 	}
-	for i, value := range r.board.Letters {
+	limit := len(r.board.Letters)
+	if result.Cells != nil {
+		limit = len(result.Cells)
+	}
+	for i := range limit {
+		if result.Cells != nil {
+			i = result.Cells[i]
+		}
+		if r.board.Blocks[i] == '#' {
+			continue
+		}
+		result.Total++
+		value := r.board.Letters[i]
 		if value == "" {
 			continue
 		}
 		result.Checked++
-		if value != string(r.solution[i]) {
+		if r.incorrect(i, value) {
 			result.Incorrect[i] = value
 		}
 	}

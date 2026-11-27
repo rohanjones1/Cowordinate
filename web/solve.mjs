@@ -63,7 +63,17 @@ export async function solve(id) {
           <span id="progress"></span>
         </div>
         <div class="solution-controls" id="solution-controls" hidden>
-          <button class="text-button" type="button" id="check" hidden>Check puzzle</button>
+          <div class="check-dropdown" id="check-dropdown" hidden>
+            <button class="text-button" type="button" id="check" aria-expanded="false" aria-controls="check-options">
+              Check ${icon("chevron", 13)} <span id="auto-check-status" hidden>Auto-check on</span>
+            </button>
+            <div class="check-options" id="check-options" hidden>
+              <button type="button" data-check-scope="square">Check square</button>
+              <button type="button" data-check-scope="word" id="check-word">Check word</button>
+              <button type="button" data-check-scope="puzzle">Check puzzle</button>
+              <label><input type="checkbox" id="auto-check" /> Auto-check</label>
+            </div>
+          </div>
           <div id="add-solution" hidden>
             <p id="solution-note" class="tip" role="status"></p>
             <a id="next-pdf" class="small-link" target="_blank" rel="noopener noreferrer" hidden>Open next day’s PDF on NYT</a>
@@ -216,15 +226,71 @@ export async function solve(id) {
   let isHost = false,
     hasSolution = false,
     attemptedSolution = false;
-  let incorrect = new Map();
+  const incorrect = new Map();
+  let autoIncorrect = new Map(),
+    autoCheck = false;
   const solutionInput = el("solution-file");
+  const checkDropdown = el("check-dropdown"),
+    checkButton = el("check"),
+    checkOptions = el("check-options"),
+    checkWord = el("check-word"),
+    autoCheckInput = el("auto-check"),
+    autoCheckStatus = el("auto-check-status"),
+    checkResult = el("check-result");
+
+  function setCheckOpen(open) {
+    checkButton.setAttribute("aria-expanded", String(open));
+    checkOptions.hidden = !open;
+  }
+
+  function closeCheckOnOutsideClick(e) {
+    if (!checkOptions.hidden && !checkDropdown.contains(e.target))
+      setCheckOpen(false);
+  }
+  document.addEventListener("pointerdown", closeCheckOnOutsideClick);
+  checkDropdown.onfocusout = (e) => {
+    if (e.relatedTarget && !checkDropdown.contains(e.relatedTarget))
+      setCheckOpen(false);
+  };
+  checkDropdown.onkeydown = (e) => {
+    if (e.key === "Escape" && !checkOptions.hidden) {
+      e.preventDefault();
+      setCheckOpen(false);
+      checkButton.focus();
+    }
+  };
+  checkButton.onclick = () => {
+    const open = checkOptions.hidden;
+    setCheckOpen(open);
+    if (open) checkOptions.querySelector("button").focus();
+  };
+  checkOptions.onclick = (e) => {
+    const scope = e.target.closest("button")?.dataset.checkScope;
+    if (!scope || !send({ type: "check", scope, cell, direction })) return;
+    checkResult.textContent = "";
+    setCheckOpen(false);
+    grid.focus({ preventScroll: true });
+  };
+  autoCheckInput.onchange = () => {
+    const enabled = autoCheckInput.checked;
+    if (send({ type: "auto-check", enabled })) {
+      autoCheck = enabled;
+      autoCheckStatus.hidden = !autoCheck;
+      autoIncorrect.clear();
+      paint();
+    }
+    autoCheckInput.checked = autoCheck;
+    setCheckOpen(false);
+    grid.focus({ preventScroll: true });
+  };
 
   function updateSolutionControls() {
     const showImport = Boolean(isHost && board?.date && !hasSolution);
     el("solution-controls").hidden = !hasSolution && !showImport;
     el("add-solution").hidden = !showImport;
-    el("check").hidden = !hasSolution;
-    el("check").disabled = !connected;
+    checkDropdown.hidden = !hasSolution;
+    checkButton.disabled = !connected;
+    if (!connected || !hasSolution) setCheckOpen(false);
     if (showImport && !attemptedSolution) {
       attemptedSolution = true;
       const url = dailyPDFURL(nextDate(board.date));
@@ -269,11 +335,40 @@ export async function solve(id) {
     const file = solutionInput.files[0];
     if (file) loadSolution(() => file);
   };
-  el("check").onclick = () => send({ type: "check" });
   function clearCheckedCell(i, value) {
-    if (board.letters[i] === value) return;
-    incorrect.delete(String(i));
-    el("check-result").textContent = "";
+    const key = String(i);
+    if (incorrect.get(key) !== value) incorrect.delete(key);
+    if (autoIncorrect.get(key) !== value) autoIncorrect.delete(key);
+    checkResult.textContent = "";
+  }
+
+  function showCheck(m) {
+    if (m.scope === "puzzle") incorrect.clear();
+    else for (const i of m.cells) incorrect.delete(String(i));
+    const wrong = Object.entries(m.incorrect);
+    for (const [i, value] of wrong) {
+      if (board.letters[i] === value) incorrect.set(i, value);
+    }
+    let feedback;
+    if (!m.checked) {
+      const prompt = {
+        square: "Enter a letter in this square.",
+        word: "Enter some letters in this word.",
+        puzzle: "Enter some letters to check.",
+      };
+      feedback = prompt[m.scope];
+    } else if (wrong.length) {
+      if (m.scope === "square") feedback = "This letter needs a change.";
+      else if (wrong.length === 1) feedback = "1 letter needs a change.";
+      else feedback = `${wrong.length} letters need changes.`;
+    } else if (m.checked === m.total) {
+      const correct = { square: "Letter", word: "Word", puzzle: "Puzzle" };
+      feedback = `${correct[m.scope]} correct!`;
+    } else {
+      feedback = "All entered letters are correct.";
+    }
+    checkResult.textContent = feedback;
+    paint();
   }
 
   function word() {
@@ -361,11 +456,15 @@ export async function solve(id) {
     let filled = 0;
     for (let i = 0; i < grid.children.length; i++) {
       const sq = grid.children[i],
-        value = board.letters[i];
+        value = board.letters[i],
+        key = String(i),
+        wrong = incorrect.get(key) === value || autoIncorrect.get(key) === value;
       sq.classList.toggle("word", active.has(i));
       sq.classList.toggle("selected", i === cell);
       sq.classList.toggle("remote", remote.has(i));
-      sq.classList.toggle("incorrect", incorrect.get(String(i)) === value);
+      sq.classList.toggle("incorrect", wrong);
+      if (wrong) sq.setAttribute("aria-invalid", "true");
+      else sq.removeAttribute("aria-invalid");
       sq.lastElementChild.textContent = value;
       if (value) filled++;
     }
@@ -384,6 +483,7 @@ export async function solve(id) {
     }
     highlightClue(current);
     el("toggle").disabled = !index.words[otherDirection()][cell];
+    checkWord.disabled = !current;
     const open = board.blocks.replaceAll("#", "").length;
     el("progress").textContent = filled + " / " + open + " filled";
   }
@@ -492,7 +592,8 @@ export async function solve(id) {
         board = m.board;
         hasSolution = m.hasSolution;
         incorrect.clear();
-        el("check-result").textContent = "";
+        autoIncorrect.clear();
+        checkResult.textContent = "";
         self = m.self;
         peers = new Map(Object.entries(m.peers));
         index = indexGrid(board.blocks, board.rows, board.cols);
@@ -507,6 +608,7 @@ export async function solve(id) {
           " crossword · Ends when the host stops the server";
         connected = true;
         updateSolutionControls();
+        if (autoCheck && hasSolution) send({ type: "auto-check", enabled: true });
         retry = 350;
         clueText = board.clues || clueText;
         renderClueLists();
@@ -534,27 +636,19 @@ export async function solve(id) {
         hasSolution = true;
         updateSolutionControls();
         break;
-      case "checked": {
-        if (!m.available) break;
-        incorrect = new Map(Object.entries(m.incorrect));
-        const count = incorrect.size;
-        const result = !m.checked
-          ? "Enter some letters to check."
-          : count
-            ? count +
-              (count === 1
-                ? " letter needs a change."
-                : " letters need changes.")
-            : m.checked === board.blocks.replaceAll("#", "").length
-              ? "Puzzle correct!"
-              : "All filled letters are correct.";
-        el("check-result").textContent = result;
-        paint();
+      case "checked":
+        if (m.available) showCheck(m);
         break;
-      }
+      case "auto-checked":
+        if (autoCheck) {
+          autoIncorrect = new Map(Object.entries(m.incorrect));
+          paint();
+        }
+        break;
       case "edit":
         clearCheckedCell(m.cell, m.value);
         board.letters[m.cell] = m.value;
+        if (autoCheck && m.wrong) autoIncorrect.set(String(m.cell), m.value);
         paint();
         break;
       case "cursor":
@@ -580,6 +674,7 @@ export async function solve(id) {
   }
   function endRoom() {
     stop = true;
+    document.removeEventListener("pointerdown", closeCheckOnOutsideClick);
     clearTimeout(tunnelTimer);
     connected = false;
     clearTimeout(retryTimer);
@@ -644,7 +739,7 @@ export async function solve(id) {
       clearTimeout(watchdog);
       connected = false;
       if (stop) return;
-      el("check").disabled = true;
+      updateSolutionControls();
       peers.clear();
       players();
       paint();

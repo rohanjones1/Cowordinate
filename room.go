@@ -46,6 +46,10 @@ func (p Puzzle) valid() bool {
 		b.X >= 0 && b.Y >= 0 && b.W > 0 && b.H > 0 && b.X+b.W <= 1.000001 && b.Y+b.H <= 1.000001
 }
 
+func (p Puzzle) openCell(i int) bool {
+	return i >= 0 && i < len(p.Blocks) && p.Blocks[i] == '.'
+}
+
 type Board struct {
 	Puzzle
 	Letters []string  `json:"letters"`
@@ -56,10 +60,11 @@ type cursor struct {
 	Direction string `json:"direction"`
 }
 type peer struct {
-	id       string
-	conn     *websocket.Conn
-	queue    chan []byte
-	position *cursor
+	id        string
+	conn      *websocket.Conn
+	queue     chan []byte
+	position  *cursor
+	autoCheck bool
 }
 type room struct {
 	tunnel quickTunnel
@@ -107,24 +112,62 @@ type message struct {
 	Cell      *int   `json:"cell"`
 	Direction string `json:"direction"`
 	Value     string `json:"value"`
+	Scope     string `json:"scope"`
+	Enabled   bool   `json:"enabled"`
+}
+
+type editEvent struct {
+	Type  string `json:"type"`
+	Cell  int    `json:"cell"`
+	Value string `json:"value"`
+	Wrong bool   `json:"wrong,omitempty"`
+}
+
+// Everyone gets the same edit. Only opted-in peers receive its check result.
+func (r *room) broadcastEdit(i int, value string) {
+	edit := editEvent{Type: "edit", Cell: i, Value: value}
+	if !r.incorrect(i, value) {
+		r.broadcast(edit)
+		return
+	}
+	plain := packet(edit)
+	edit.Wrong = true
+	marked := packet(edit)
+	for p := range r.peers {
+		if p.autoCheck {
+			r.send(p, marked)
+		} else {
+			r.send(p, plain)
+		}
+	}
 }
 
 func (r *room) apply(p *peer, m message) {
 	r.Lock()
 	defer r.Unlock()
-	if m.Type == "ping" {
+	switch m.Type {
+	case "ping":
 		r.send(p, packet(map[string]any{"type": "pong"}))
 		return
-	}
-	if m.Type == "check" {
-		r.send(p, packet(r.check()))
+	case "check":
+		if result := r.check(m); result != nil {
+			r.send(p, packet(result))
+		}
+		return
+	case "auto-check":
+		p.autoCheck = m.Enabled && r.solution != ""
+		if p.autoCheck {
+			result := r.check(message{Scope: "puzzle"})
+			result.Type = "auto-checked"
+			r.send(p, packet(result))
+		}
 		return
 	}
 	if m.Cell == nil {
 		return
 	}
 	i := *m.Cell
-	if i < 0 || i >= len(r.board.Blocks) || r.board.Blocks[i] == '#' {
+	if !r.board.openCell(i) {
 		return
 	}
 	switch m.Type {
@@ -140,7 +183,7 @@ func (r *room) apply(p *peer, m message) {
 		}
 		r.board.Letters[i] = m.Value
 		r.board.Updated = time.Now().UTC()
-		r.broadcast(map[string]any{"type": "edit", "cell": i, "value": m.Value})
+		r.broadcastEdit(i, m.Value)
 	}
 }
 func (r *room) connect(conn *websocket.Conn) {
