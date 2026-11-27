@@ -1,10 +1,5 @@
 import { app, el, icon, drawBoard, toast } from "./ui.mjs";
-import {
-  adjacentUnfinishedEntry,
-  extractClues,
-  isEntryFilled,
-  readClueItems,
-} from "./clues.mjs";
+import { adjacentUnfinishedEntry, isEntryFilled } from "./clues.mjs";
 import { indexGrid } from "./grid.mjs";
 import { dailyPDFURL, fetchPDFFile, nextDate } from "./daily.mjs";
 
@@ -214,8 +209,18 @@ export async function solve(id) {
     direction = "Across",
     peers = new Map(),
     connected = false;
-  let clueText, legacyLoad, activeRow;
+  let activeRow;
   const clueRows = new Map();
+  // paint() updates only squares whose letter or highlight changed since the
+  // last paint. A full paint follows each snapshot and clue-list render.
+  let fullPaint = true,
+    shownCell = -1,
+    shownWord = new Set(),
+    shownRemote = new Set(),
+    shownWrong = new Set(),
+    filledCount = 0,
+    openCount = 0;
+  const dirtyCells = new Set();
   el("original").href = api + "/pdf";
   let retry = 350,
     heartbeat,
@@ -388,7 +393,7 @@ export async function solve(id) {
       : "Reconnecting";
   }
   function clueFor(word) {
-    return clueText?.[word.direction]?.[word.number] || "";
+    return board?.clues?.[word.direction]?.[word.number] || "";
   }
   function renderClueLists() {
     activeRow = null;
@@ -416,9 +421,9 @@ export async function solve(id) {
     }
     const notice = el("clue-notice");
     notice.hidden = !missing;
-    notice.textContent = !clueText
-      ? "Reading clues from the room PDF…"
-      : "Some clue text could not be extracted. Open the PDF to read it.";
+    notice.textContent =
+      "Some clue text could not be extracted. Open the PDF to read it.";
+    fullPaint = true;
   }
   function highlightClue(current) {
     const row = clueRows.get(current);
@@ -436,15 +441,19 @@ export async function solve(id) {
     else if (itemBounds.bottom > listBounds.bottom)
       list.scrollTop += itemBounds.bottom - listBounds.bottom;
   }
-  async function loadRoomClues() {
-    const { openPDF } = await import("./pdf.mjs");
-    const doc = await openPDF({ url: api + "/pdf" });
-    try {
-      const items = await readClueItems(await doc.getPage(board.page));
-      return extractClues(items, board.bounds, index.entries);
-    } finally {
-      await doc.destroy();
-    }
+  function setLetter(i, value) {
+    const old = board.letters[i];
+    if (old === value) return;
+    filledCount += Boolean(value) - Boolean(old);
+    board.letters[i] = value;
+    dirtyCells.add(i);
+  }
+  function wrongCells() {
+    const out = new Set();
+    for (const marks of [incorrect, autoIncorrect])
+      for (const [key, value] of marks)
+        if (board.letters[key] === value) out.add(Number(key));
+    return out;
   }
   function paint() {
     if (!board) return;
@@ -453,39 +462,68 @@ export async function solve(id) {
     const remote = new Set(
       [...peers.values()].filter(Boolean).map((p) => p.cell),
     );
-    let filled = 0;
-    for (let i = 0; i < grid.children.length; i++) {
-      const sq = grid.children[i],
-        value = board.letters[i],
-        key = String(i),
-        wrong = incorrect.get(key) === value || autoIncorrect.get(key) === value;
+    const wrong = wrongCells();
+    const squares = grid.children;
+    const cells = fullPaint
+      ? board.letters.keys()
+      : new Set([
+          ...dirtyCells,
+          ...shownWord,
+          ...active,
+          ...shownRemote,
+          ...remote,
+          ...shownWrong,
+          ...wrong,
+          shownCell,
+          cell,
+        ]);
+    for (const i of cells) {
+      const sq = squares[i];
+      if (!sq) continue;
+      const value = board.letters[i],
+        isWrong = wrong.has(i);
       sq.classList.toggle("word", active.has(i));
       sq.classList.toggle("selected", i === cell);
       sq.classList.toggle("remote", remote.has(i));
-      sq.classList.toggle("incorrect", wrong);
-      if (wrong) sq.setAttribute("aria-invalid", "true");
+      sq.classList.toggle("incorrect", isWrong);
+      if (isWrong) sq.setAttribute("aria-invalid", "true");
       else sq.removeAttribute("aria-invalid");
-      sq.lastElementChild.textContent = value;
-      if (value) filled++;
+      const letter = sq.lastElementChild;
+      if (letter.textContent !== value) letter.textContent = value;
     }
-    grid.setAttribute("aria-activedescendant", "cell-" + cell);
-    el("active").textContent = current
-      ? current.number + " " + direction
-      : "Single square";
-    el("active-text").textContent = current
-      ? clueFor(current) || (clueText ? "See original PDF" : "")
-      : "";
-    for (const [entry, button] of clueRows) {
+    // Only clues crossing a changed square can change their filled state.
+    const entries = fullPaint
+      ? clueRows.keys()
+      : new Set(
+          [...dirtyCells]
+            .flatMap((i) => [index.words.Across[i], index.words.Down[i]])
+            .filter(Boolean),
+        );
+    for (const entry of entries) {
+      const button = clueRows.get(entry);
+      if (!button) continue;
       const filled = isEntryFilled(entry, board.letters);
       button.classList.toggle("filled", filled);
       if (filled) button.setAttribute("aria-description", "All squares filled");
       else button.removeAttribute("aria-description");
     }
+    fullPaint = false;
+    dirtyCells.clear();
+    shownCell = cell;
+    shownWord = active;
+    shownRemote = remote;
+    shownWrong = wrong;
+    grid.setAttribute("aria-activedescendant", "cell-" + cell);
+    el("active").textContent = current
+      ? current.number + " " + direction
+      : "Single square";
+    el("active-text").textContent = current
+      ? clueFor(current) || "See original PDF"
+      : "";
     highlightClue(current);
     el("toggle").disabled = !index.words[otherDirection()][cell];
     checkWord.disabled = !current;
-    const open = board.blocks.replaceAll("#", "").length;
-    el("progress").textContent = filled + " / " + open + " filled";
+    el("progress").textContent = filledCount + " / " + openCount + " filled";
   }
   function select(i, dir = direction) {
     if (!board || board.blocks[i] !== ".") return;
@@ -508,16 +546,20 @@ export async function solve(id) {
     select(i, i === cell ? otherDirection() : direction);
     grid.focus({ preventScroll: true });
   };
-  function edit(i, value) {
-    if (!send({ type: "edit", cell: i, value })) {
+  // Moving within the current word keeps the direction, so the new cursor
+  // rides along with the edit rather than following as a cursor message.
+  function edit(i, value, next = cell) {
+    const m = { type: "edit", cell: i, value };
+    if (next !== cell) m.next = { cell: next, direction };
+    if (!send(m)) {
       toast("Reconnecting. Typing resumes when the host is back.");
-      return false;
+      return;
     }
     // Local feedback is provisional. The next server event is authoritative.
     clearCheckedCell(i, value);
-    board.letters[i] = value;
+    setLetter(i, value);
+    cell = next;
     paint();
-    return true;
   }
   grid.onkeydown = (e) => {
     if (!board || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -542,8 +584,11 @@ export async function solve(id) {
     }
     if (/^[a-z]$/i.test(e.key)) {
       e.preventDefault();
-      if (edit(cell, e.key.toUpperCase()) && pos + 1 < cells.length)
-        select(cells[pos + 1]);
+      edit(
+        cell,
+        e.key.toUpperCase(),
+        pos + 1 < cells.length ? cells[pos + 1] : cell,
+      );
       return;
     }
     if (e.key === " " || e.key === "Enter") {
@@ -557,7 +602,7 @@ export async function solve(id) {
         e.key === "Backspace" && !board.letters[cell] && pos > 0
           ? cells[pos - 1]
           : cell;
-      if (edit(dest, "") && dest !== cell) select(dest);
+      edit(dest, "", dest);
       return;
     }
     const movement = {
@@ -610,23 +655,9 @@ export async function solve(id) {
         updateSolutionControls();
         if (autoCheck && hasSolution) send({ type: "auto-check", enabled: true });
         retry = 350;
-        clueText = board.clues || clueText;
+        openCount = board.blocks.replaceAll("#", "").length;
+        filledCount = board.letters.filter(Boolean).length;
         renderClueLists();
-        if (!board.clues && !legacyLoad) {
-          legacyLoad = loadRoomClues()
-            .then((clues) => {
-              clueText = clues;
-            })
-            .catch(() => {
-              clueText = {};
-              legacyLoad = null;
-            })
-            .finally(() => {
-              if (stop) return;
-              renderClueLists();
-              paint();
-            });
-        }
         select(first ? board.blocks.indexOf(".") : cell);
         players();
         if (first) grid.focus({ preventScroll: true });
@@ -647,8 +678,9 @@ export async function solve(id) {
         break;
       case "edit":
         clearCheckedCell(m.cell, m.value);
-        board.letters[m.cell] = m.value;
+        setLetter(m.cell, m.value);
         if (autoCheck && m.wrong) autoIncorrect.set(String(m.cell), m.value);
+        if (m.next && m.id !== self) peers.set(m.id, m.next);
         paint();
         break;
       case "cursor":
@@ -683,7 +715,6 @@ export async function solve(id) {
     ws?.close();
     board = null;
     index = null;
-    clueText = null;
     peers.clear();
     clueRows.clear();
     grid.replaceChildren();

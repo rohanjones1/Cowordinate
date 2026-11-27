@@ -48,6 +48,7 @@ type event struct {
 	Self, ID, Value, Direction string
 	Cell                       int
 	Peers                      map[string]*cursor
+	Next                       *cursor
 }
 
 func receive(t *testing.T, c *websocket.Conn, kind string) event {
@@ -127,6 +128,17 @@ func TestSharedRoom(t *testing.T) {
 	if e := receive(t, guest, "cursor"); e.ID != h.Self || e.Cell != 0 {
 		t.Fatal(e)
 	}
+	// The sender's own cursor is not echoed back. A ping marks the end of its queue.
+	send(t, host, map[string]any{"type": "ping"})
+	for e := (event{}); e.Type != "pong"; {
+		host.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if err := websocket.JSON.Receive(host, &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Type == "cursor" {
+			t.Fatal("cursor echoed to its sender")
+		}
+	}
 	send(t, guest, map[string]any{"type": "cursor", "cell": 8, "direction": "Down"})
 	// Send both edits before reading either acknowledgement.
 	send(t, host, map[string]any{"type": "edit", "cell": 0, "value": "A"})
@@ -145,12 +157,21 @@ func TestSharedRoom(t *testing.T) {
 	if e := receive(t, host, "edit"); e.Cell != 0 || e.Value != "B" {
 		t.Fatal(e)
 	}
-	send(t, host, map[string]any{"type": "edit", "cell": 8, "value": ""})
+	// An edit can move the editor's cursor without a separate cursor message.
+	send(t, host, map[string]any{"type": "edit", "cell": 8, "value": "", "next": map[string]any{"cell": 1, "direction": "Across"}})
 	if e := receive(t, host, "edit"); e.Cell != 8 || e.Value != "" {
 		t.Fatal(e)
 	}
+	for {
+		if e := receive(t, guest, "edit"); e.Cell == 8 {
+			if e.ID != h.Self || e.Next == nil || e.Next.Cell != 1 || e.Next.Direction != "Across" {
+				t.Fatal(e)
+			}
+			break
+		}
+	}
 	late, snapshot := join(t, l, id)
-	if snapshot.Peers[h.Self].Cell != 0 || snapshot.Peers[g.Self].Cell != 8 || snapshot.Board.Letters[0] != "B" || snapshot.Board.Letters[8] != "" {
+	if snapshot.Peers[h.Self].Cell != 1 || snapshot.Peers[g.Self].Cell != 8 || snapshot.Board.Letters[0] != "B" || snapshot.Board.Letters[8] != "" {
 		t.Fatal(snapshot)
 	}
 	t.Run("solution from the host", func(t *testing.T) {

@@ -38,8 +38,8 @@ sequenceDiagram
 ```
 
 - Both browsers open `/api/rooms/{id}/live`. The initial `snapshot` gives each connection the current board, its own peer ID, other cursors, and answer-check availability. The room lock and per-client send queues preserve the order of snapshots and edits. Each client has a bounded queue so a slow connection does not block the room.
-- An `edit` carries a cell index and a single uppercase letter or an empty string for deletion. The browser shows its edit immediately after sending. The Go server validates the cell and value, then broadcasts the applied value to everyone, including the sender. The last edit the server applies to a cell wins.
-- A `cursor` message shares the player’s selected cell and direction. Each browser keeps its own selection when remote edits arrive. The active word determines which clue is highlighted. Filled clues turn gray, and Tab or Shift+Tab skips them.
+- An `edit` carries a cell index and a single uppercase letter or an empty string for deletion. It can also carry `next`, the sender’s new cell and direction, so typing a letter and advancing is one message. The browser shows its edit immediately after sending. The Go server validates the cell, value, and `next`, then broadcasts the applied value to everyone, including the sender. When `next` is valid, the broadcast also carries the sender’s ID and new cursor. The last edit the server applies to a cell wins.
+- A `cursor` message shares the player’s selected cell and direction with the other players. The server does not echo it to the sender. Each browser keeps its own selection when remote edits arrive. The active word determines which clue is highlighted. Filled clues turn gray, and Tab or Shift+Tab skips them.
 - During a disconnect, the browser keeps the board visible and retries the WebSocket. Editing resumes after the server sends a fresh snapshot. Refreshing or joining late follows the same snapshot path.
 
 ## Answer checking

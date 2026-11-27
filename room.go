@@ -101,31 +101,50 @@ func (r *room) send(p *peer, data []byte) {
 	}
 }
 func (r *room) broadcast(v any) {
+	r.broadcastExcept(nil, v)
+}
+
+// Cursor updates skip their sender, which already shows its own selection.
+func (r *room) broadcastExcept(sender *peer, v any) {
 	data := packet(v)
 	for p := range r.peers {
-		r.send(p, data)
+		if p != sender {
+			r.send(p, data)
+		}
 	}
 }
 
 type message struct {
-	Type      string `json:"type"`
-	Cell      *int   `json:"cell"`
-	Direction string `json:"direction"`
-	Value     string `json:"value"`
-	Scope     string `json:"scope"`
-	Enabled   bool   `json:"enabled"`
+	Type      string  `json:"type"`
+	Cell      *int    `json:"cell"`
+	Direction string  `json:"direction"`
+	Value     string  `json:"value"`
+	Scope     string  `json:"scope"`
+	Enabled   bool    `json:"enabled"`
+	Next      *cursor `json:"next"`
 }
 
+// An edit can carry the editor's new cursor, so typing a letter and
+// advancing is one message instead of an edit followed by a cursor.
 type editEvent struct {
-	Type  string `json:"type"`
-	Cell  int    `json:"cell"`
-	Value string `json:"value"`
-	Wrong bool   `json:"wrong,omitempty"`
+	Type  string  `json:"type"`
+	Cell  int     `json:"cell"`
+	Value string  `json:"value"`
+	Wrong bool    `json:"wrong,omitempty"`
+	ID    string  `json:"id,omitempty"`
+	Next  *cursor `json:"next,omitempty"`
+}
+
+func validDirection(d string) bool {
+	return d == "Across" || d == "Down"
 }
 
 // Everyone gets the same edit. Only opted-in peers receive its check result.
-func (r *room) broadcastEdit(i int, value string) {
-	edit := editEvent{Type: "edit", Cell: i, Value: value}
+func (r *room) broadcastEdit(p *peer, i int, value string, next *cursor) {
+	edit := editEvent{Type: "edit", Cell: i, Value: value, Next: next}
+	if next != nil {
+		edit.ID = p.id
+	}
 	if !r.incorrect(i, value) {
 		r.broadcast(edit)
 		return
@@ -172,18 +191,25 @@ func (r *room) apply(p *peer, m message) {
 	}
 	switch m.Type {
 	case "cursor":
-		if m.Direction != "Across" && m.Direction != "Down" {
+		if !validDirection(m.Direction) {
 			return
 		}
 		p.position = &cursor{i, m.Direction}
-		r.broadcast(map[string]any{"type": "cursor", "id": p.id, "cell": i, "direction": m.Direction})
+		r.broadcastExcept(p, map[string]any{"type": "cursor", "id": p.id, "cell": i, "direction": m.Direction})
 	case "edit":
 		if m.Value != "" && (len(m.Value) != 1 || m.Value[0] < 'A' || m.Value[0] > 'Z') {
 			return
 		}
+		next := m.Next
+		if next != nil && (!r.board.openCell(next.Cell) || !validDirection(next.Direction)) {
+			next = nil
+		}
+		if next != nil {
+			p.position = next
+		}
 		r.board.Letters[i] = m.Value
 		r.board.Updated = time.Now().UTC()
-		r.broadcastEdit(i, m.Value)
+		r.broadcastEdit(p, i, m.Value, next)
 	}
 }
 func (r *room) connect(conn *websocket.Conn) {
