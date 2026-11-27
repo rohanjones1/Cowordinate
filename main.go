@@ -126,7 +126,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rm := &room{
-		board: Board{Puzzle: puzzle, Letters: make([]string, len(puzzle.Blocks)), Updated: time.Now().UTC()},
+		board: Board{Puzzle: puzzle, Letters: make([]string, len(puzzle.Blocks)), Correct: make([]bool, len(puzzle.Blocks)), Updated: time.Now().UTC()},
 		pdf:   pdf,
 		peers: make(map[*peer]bool),
 	}

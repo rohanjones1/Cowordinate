@@ -58,6 +58,13 @@ type checkResult struct {
 	Total     int            `json:"total"`
 	Checked   int            `json:"checked"`
 	Incorrect map[int]string `json:"incorrect"`
+	// Correct letters found by this check that are not locked yet.
+	confirmed []int
+}
+
+// Called while the room is locked. Only entered letters can be marked wrong.
+func (r *room) correct(i int, value string) bool {
+	return r.solution != "" && value != "" && value == string(r.solution[i])
 }
 
 // Called while the room is locked. Only entered letters can be marked wrong.
@@ -133,6 +140,8 @@ func (r *room) check(m message) *checkResult {
 		result.Checked++
 		if r.incorrect(i, value) {
 			result.Incorrect[i] = value
+		} else if !r.board.Correct[i] {
+			result.confirmed = append(result.confirmed, i)
 		}
 	}
 	return result

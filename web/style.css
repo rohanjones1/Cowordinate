@@ -810,6 +810,14 @@ input::placeholder {
   display: inline-block;
   margin-top: 4px;
 }
+.square.correct .letter::after {
+  content: "✓";
+  position: absolute;
+  right: 6%;
+  bottom: 4%;
+  color: #2f8a4c;
+  font: 700 clamp(5px, calc(26cqw / var(--cols)), 13px)/1 var(--sans);
+}
 .square.incorrect .letter {
   color: #923329;
   text-decoration: line-through;

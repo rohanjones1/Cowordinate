@@ -230,17 +230,37 @@ func TestSharedRoom(t *testing.T) {
 				t.Fatalf("%s %s: unexpected check: %+v", test.scope, test.direction, result)
 			}
 		}
+		confirmed := func(want ...int) {
+			t.Helper()
+			for _, c := range []*websocket.Conn{host, guest} {
+				if e := receive(t, c, "confirmed"); !slices.Equal(e.Cells, want) {
+					t.Fatalf("confirmed %v, want %v", e.Cells, want)
+				}
+			}
+		}
+		// A check that finds a correct letter locks it for everyone.
+		edit(host, 2, "D", false)
+		send(t, guest, map[string]any{"type": "check", "scope": "square", "cell": 2})
+		confirmed(2)
+		send(t, guest, map[string]any{"type": "edit", "cell": 2, "value": "Z"})
+		if undo := receive(t, guest, "edit"); undo.Cell != 2 || undo.Value != "D" {
+			t.Fatalf("locked edit not undone: %+v", undo)
+		}
+		// Turning auto-check on locks the correct letters already entered.
+		edit(host, 5, "F", false)
 		send(t, guest, map[string]any{"type": "auto-check", "enabled": true})
 		baseline := receive(t, guest, "auto-checked")
 		if !maps.Equal(baseline.Incorrect, map[int]string{0: "B", 1: "X", 3: "Y"}) {
 			t.Fatalf("unexpected auto-check baseline: %+v", baseline)
 		}
-		edit(host, 2, "Z", true)
-		edit(host, 2, "D", false)
-		edit(guest, 2, "Z", true)
+		confirmed(5)
+		// While anyone auto-checks, a correct letter locks as it is typed.
+		edit(host, 6, "Z", true)
+		edit(host, 6, "G", false)
+		confirmed(6)
 		send(t, guest, map[string]any{"type": "auto-check", "enabled": false})
-		edit(guest, 2, "X", false)
-		for _, cell := range []int{1, 2, 3} {
+		edit(guest, 7, "H", false)
+		for _, cell := range []int{1, 3, 7} {
 			edit(guest, cell, "", false)
 		}
 	})
@@ -251,8 +271,11 @@ func TestSharedRoom(t *testing.T) {
 		t.Fatal(e)
 	}
 	_, rejoined := join(t, l, id)
-	if !rejoined.HasSolution || !slices.Equal(rejoined.Board.Letters, snapshot.Board.Letters) {
+	if !rejoined.HasSolution || !slices.Equal(rejoined.Board.Letters, []string{"B", "", "D", "", "", "F", "G", "", ""}) {
 		t.Fatal(rejoined)
+	}
+	if locks := []bool{false, false, true, false, false, true, true, false, false}; !slices.Equal(rejoined.Board.Correct, locks) {
+		t.Fatalf("rejoin locks %v, want %v", rejoined.Board.Correct, locks)
 	}
 	res := httptest.NewRecorder()
 	a.routes().ServeHTTP(res, httptest.NewRequest("GET", "http://192.168.0.2/api/rooms/"+id+"/pdf", nil))

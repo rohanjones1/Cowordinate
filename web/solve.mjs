@@ -1,5 +1,9 @@
 import { app, el, icon, drawBoard, toast } from "./ui.mjs";
-import { adjacentUnfinishedEntry, isEntryFilled } from "./clues.mjs";
+import {
+  adjacentUnfinishedEntry,
+  isEntryFilled,
+  nextTypingCell,
+} from "./clues.mjs";
 import { indexGrid } from "./grid.mjs";
 import { dailyPDFURL, fetchPDFFile, nextDate } from "./daily.mjs";
 
@@ -232,6 +236,8 @@ export async function solve(id) {
     hasSolution = false,
     attemptedSolution = false;
   const incorrect = new Map();
+  // Letters a check confirmed. The server rejects edits to them.
+  const correct = new Set();
   let autoIncorrect = new Map(),
     autoCheck = false;
   const solutionInput = el("solution-file");
@@ -488,6 +494,10 @@ export async function solve(id) {
       sq.classList.toggle("incorrect", isWrong);
       if (isWrong) sq.setAttribute("aria-invalid", "true");
       else sq.removeAttribute("aria-invalid");
+      const isCorrect = correct.has(i);
+      if (sq.classList.toggle("correct", isCorrect))
+        sq.setAttribute("aria-description", "Confirmed correct");
+      else sq.removeAttribute("aria-description");
       const letter = sq.lastElementChild;
       if (letter.textContent !== value) letter.textContent = value;
     }
@@ -549,6 +559,7 @@ export async function solve(id) {
   // Moving within the current word keeps the direction, so the new cursor
   // rides along with the edit rather than following as a cursor message.
   function edit(i, value, next = cell) {
+    if (correct.has(i)) return;
     const m = { type: "edit", cell: i, value };
     if (next !== cell) m.next = { cell: next, direction };
     if (!send(m)) {
@@ -584,11 +595,14 @@ export async function solve(id) {
     }
     if (/^[a-z]$/i.test(e.key)) {
       e.preventDefault();
-      edit(
-        cell,
-        e.key.toUpperCase(),
-        pos + 1 < cells.length ? cells[pos + 1] : cell,
-      );
+      // A locked square passes the letter on to the next open one.
+      let at = pos;
+      while (at < cells.length && correct.has(cells[at])) at++;
+      if (at === cells.length) return;
+      const value = e.key.toUpperCase(),
+        letters = board.letters.slice();
+      letters[cells[at]] = value;
+      edit(cells[at], value, nextTypingCell(cells, at, letters, correct));
       return;
     }
     if (e.key === " " || e.key === "Enter") {
@@ -598,10 +612,14 @@ export async function solve(id) {
     }
     if (e.key === "Backspace" || e.key === "Delete") {
       e.preventDefault();
-      const dest =
-        e.key === "Backspace" && !board.letters[cell] && pos > 0
-          ? cells[pos - 1]
-          : cell;
+      let at = pos;
+      if (e.key === "Backspace" && (!board.letters[cell] || correct.has(cell))) {
+        // Step back over locked squares to the nearest one that can change.
+        do at--;
+        while (at >= 0 && correct.has(cells[at]));
+        if (at < 0) return;
+      }
+      const dest = cells[at];
       edit(dest, "", dest);
       return;
     }
@@ -638,6 +656,8 @@ export async function solve(id) {
         hasSolution = m.hasSolution;
         incorrect.clear();
         autoIncorrect.clear();
+        correct.clear();
+        board.correct?.forEach((locked, i) => locked && correct.add(i));
         checkResult.textContent = "";
         self = m.self;
         peers = new Map(Object.entries(m.peers));
@@ -675,6 +695,13 @@ export async function solve(id) {
           autoIncorrect = new Map(Object.entries(m.incorrect));
           paint();
         }
+        break;
+      case "confirmed":
+        for (const i of m.cells) {
+          correct.add(i);
+          dirtyCells.add(i);
+        }
+        paint();
         break;
       case "edit":
         clearCheckedCell(m.cell, m.value);

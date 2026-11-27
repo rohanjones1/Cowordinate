@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractClues, adjacentUnfinishedEntry } from "../web/clues.mjs";
+import { extractClues, adjacentUnfinishedEntry, nextTypingCell } from "../web/clues.mjs";
 import { indexGrid } from "../web/grid.mjs";
 
 const { entries, words } = indexGrid("....#....", 3, 3);
@@ -82,4 +82,20 @@ test("Tab skips filled entries in both directions and revisits erased crossings"
     adjacentUnfinishedEntry(entries, first, 1, Array(9).fill("A")),
     null,
   );
+});
+
+test("typing skips filled squares until the word is complete", () => {
+  const cells = [0, 1, 2, 3, 4];
+  const letters = (s) => [...s].map((c) => (c === "." ? "" : c));
+  // Skip a filled run to the next blank.
+  assert.equal(nextTypingCell(cells, 0, letters("AB.D."), new Set()), 2);
+  // Wrap to an earlier blank.
+  assert.equal(nextTypingCell(cells, 3, letters(".BCDE")), 0);
+  // A complete word advances one square at a time.
+  assert.equal(nextTypingCell(cells, 1, letters("ABCDE")), 2);
+  // ...skipping locked squares.
+  assert.equal(nextTypingCell(cells, 1, letters("ABCDE"), new Set([2, 3])), 4);
+  // The last square stays put.
+  assert.equal(nextTypingCell(cells, 4, letters("ABCDE")), 4);
+  assert.equal(nextTypingCell(cells, 2, letters("ABCDE"), new Set([3, 4])), 2);
 });

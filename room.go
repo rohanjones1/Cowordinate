@@ -52,7 +52,9 @@ func (p Puzzle) openCell(i int) bool {
 
 type Board struct {
 	Puzzle
-	Letters []string  `json:"letters"`
+	Letters []string `json:"letters"`
+	// Correct marks letters a check confirmed. They can no longer be edited.
+	Correct []bool    `json:"correct"`
 	Updated time.Time `json:"updated"`
 }
 type cursor struct {
@@ -147,6 +149,9 @@ func (r *room) broadcastEdit(p *peer, i int, value string, next *cursor) {
 	}
 	if !r.incorrect(i, value) {
 		r.broadcast(edit)
+		if r.autoChecking() && r.correct(i, value) {
+			r.confirm([]int{i})
+		}
 		return
 	}
 	plain := packet(edit)
@@ -161,6 +166,27 @@ func (r *room) broadcastEdit(p *peer, i int, value string, next *cursor) {
 	}
 }
 
+// Called while the room is locked.
+func (r *room) autoChecking() bool {
+	for p := range r.peers {
+		if p.autoCheck {
+			return true
+		}
+	}
+	return false
+}
+
+// Called while the room is locked. Locks the cells and tells every player.
+func (r *room) confirm(cells []int) {
+	if len(cells) == 0 {
+		return
+	}
+	for _, i := range cells {
+		r.board.Correct[i] = true
+	}
+	r.broadcast(map[string]any{"type": "confirmed", "cells": cells})
+}
+
 func (r *room) apply(p *peer, m message) {
 	r.Lock()
 	defer r.Unlock()
@@ -171,6 +197,7 @@ func (r *room) apply(p *peer, m message) {
 	case "check":
 		if result := r.check(m); result != nil {
 			r.send(p, packet(result))
+			r.confirm(result.confirmed)
 		}
 		return
 	case "auto-check":
@@ -179,6 +206,7 @@ func (r *room) apply(p *peer, m message) {
 			result := r.check(message{Scope: "puzzle"})
 			result.Type = "auto-checked"
 			r.send(p, packet(result))
+			r.confirm(result.confirmed)
 		}
 		return
 	}
@@ -198,6 +226,11 @@ func (r *room) apply(p *peer, m message) {
 		r.broadcastExcept(p, map[string]any{"type": "cursor", "id": p.id, "cell": i, "direction": m.Direction})
 	case "edit":
 		if m.Value != "" && (len(m.Value) != 1 || m.Value[0] < 'A' || m.Value[0] > 'Z') {
+			return
+		}
+		if r.board.Correct[i] {
+			// Undo the sender's provisional letter. Nobody else saw it.
+			r.send(p, packet(editEvent{Type: "edit", Cell: i, Value: r.board.Letters[i]}))
 			return
 		}
 		next := m.Next

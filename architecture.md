@@ -39,7 +39,7 @@ sequenceDiagram
 
 - Both browsers open `/api/rooms/{id}/live`. The initial `snapshot` gives each connection the current board, its own peer ID, other cursors, and answer-check availability. The room lock and per-client send queues preserve the order of snapshots and edits. Each client has a bounded queue so a slow connection does not block the room.
 - An `edit` carries a cell index and a single uppercase letter or an empty string for deletion. It can also carry `next`, the sender’s new cell and direction, so typing a letter and advancing is one message. The browser shows its edit immediately after sending. The Go server validates the cell, value, and `next`, then broadcasts the applied value to everyone, including the sender. When `next` is valid, the broadcast also carries the sender’s ID and new cursor. The last edit the server applies to a cell wins.
-- A `cursor` message shares the player’s selected cell and direction with the other players. The server does not echo it to the sender. Each browser keeps its own selection when remote edits arrive. The active word determines which clue is highlighted. Filled clues turn gray, and Tab or Shift+Tab skips them.
+- A `cursor` message shares the player’s selected cell and direction with the other players. The server does not echo it to the sender. Each browser keeps its own selection when remote edits arrive. The active word determines which clue is highlighted. Filled clues turn gray, and Tab or Shift+Tab skips them. While a word has blanks, typing jumps past filled squares to the next blank. Once the word is full, it advances one square at a time and skips locked squares.
 - During a disconnect, the browser keeps the board visible and retries the WebSocket. Editing resumes after the server sends a fresh snapshot. Refreshing or joining late follows the same snapshot path.
 
 ## Answer checking
@@ -47,6 +47,8 @@ sequenceDiagram
 The host can load the next day’s printable PDF automatically or upload it in the room. The browser verifies the print date, locates the grid under **Answer to Previous Puzzle**, and matches its dimensions and PDF text to the original block mask. Every open cell must have a single letter.
 
 The host submits the extracted key to `PUT /api/rooms/{id}/solution`. Go validates the mask, keeps the first valid key in memory, and tells players checking is available. When a player sends `check` over the WebSocket, the server compares the shared board and returns the checked count and incorrect cell positions with their current values to that player. The answer key stays on the server during play.
+
+Each correct letter a check finds is locked. The server marks it in the board's `correct` list and broadcasts `confirmed` with those cells to every player, and each board shows a green check on them. Auto-check also locks letters while any player has it on: turning it on locks the correct letters already entered, and later correct letters lock as they are typed. The server rejects edits to locked cells and returns the current letter to the sender to undo its provisional edit.
 
 ## Access and room lifetime
 

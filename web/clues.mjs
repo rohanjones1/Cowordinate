@@ -114,3 +114,16 @@ export function adjacentUnfinishedEntry(entries, current, step, letters) {
   }
   return null;
 }
+
+// Where the cursor goes after typing into cells[pos]. letters already holds
+// the new letter. A word with blanks left jumps to its next blank, wrapping
+// to the start. A complete word advances one square, skipping locked ones.
+export function nextTypingCell(cells, pos, letters, locked = new Set()) {
+  for (let step = 1; step < cells.length; step++) {
+    const i = cells[(pos + step) % cells.length];
+    if (!letters[i]) return i;
+  }
+  for (let next = pos + 1; next < cells.length; next++)
+    if (!locked.has(cells[next])) return cells[next];
+  return cells[pos];
+}
