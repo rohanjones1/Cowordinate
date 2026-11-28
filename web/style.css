@@ -73,6 +73,10 @@ main {
   font: 700 19px/1 var(--sans);
   letter-spacing: -0.025em;
 }
+/* The friend-cursor orange marks the "w": co + word. */
+.brand-w {
+  color: #c8773b;
+}
 nav,
 .section-head h2,
 .section-head,
