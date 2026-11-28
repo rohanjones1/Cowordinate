@@ -101,7 +101,7 @@ export async function solve(id) {
   fetch(api + "/links")
     .then((r) => {
       if (!r.ok) throw Error();
-      if (!stop && r.headers.get("X-Crossplay-Host") === "1") {
+      if (!stop && r.headers.get("X-Cowordinate-Host") === "1") {
         el("internet-share").hidden = false;
         updateTunnel("GET");
         isHost = true;
@@ -665,7 +665,7 @@ export async function solve(id) {
         drawBoard(grid, board.rows, board.cols, board.blocks, index.numbers);
         Array.from(grid.children).forEach((s, i) => (s.id = "cell-" + i));
         el("room-title").textContent = board.title;
-        document.title = board.title + " · Crossplay";
+        document.title = board.title + " · Cowordinate";
         el("room-meta").textContent =
           board.rows +
           " × " +
@@ -741,7 +741,7 @@ export async function solve(id) {
     peers.clear();
     clueRows.clear();
     grid.replaceChildren();
-    document.title = "Room ended · Crossplay";
+    document.title = "Room ended · Cowordinate";
     app.innerHTML = `<section class="panel"><h1>Room ended</h1>
       <p>Start a new room on the host to play again.</p>
       <a class="back" href="/">Puzzle desk</a></section>`;

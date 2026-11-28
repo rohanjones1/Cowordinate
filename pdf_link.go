@@ -80,7 +80,7 @@ func pdfLinkClient() *http.Client {
 func importPDFLink(client *http.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !hostRequest(r) || !sameOrigin(r) {
-			http.Error(w, "Open Crossplay on localhost to import a PDF.", http.StatusForbidden)
+			http.Error(w, "Open Cowordinate on localhost to import a PDF.", http.StatusForbidden)
 			return
 		}
 		var input struct {

@@ -200,7 +200,7 @@ func (a *app) routes() http.Handler {
 		case "links":
 			bases := lanBases(a.port)
 			if hostRequest(r) {
-				w.Header().Set("X-Crossplay-Host", "1")
+				w.Header().Set("X-Cowordinate-Host", "1")
 			} else {
 				bases = []string{"http://" + r.Host}
 			}

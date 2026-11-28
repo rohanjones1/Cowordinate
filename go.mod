@@ -1,4 +1,4 @@
-module nytcrossplay
+module cowordinate
 
 go 1.24.0
 

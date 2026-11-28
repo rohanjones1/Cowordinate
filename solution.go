@@ -24,7 +24,7 @@ func validSolution(solution, blocks string) bool {
 
 func (a *app) setSolution(w http.ResponseWriter, r *http.Request) {
 	if !hostRequest(r) || !sameOrigin(r) {
-		http.Error(w, "Open Crossplay on localhost to add a solution.", http.StatusForbidden)
+		http.Error(w, "Open Cowordinate on localhost to add a solution.", http.StatusForbidden)
 		return
 	}
 	rm := a.lookup(r.PathValue("id"))
