@@ -1,4 +1,4 @@
-import { findGrids } from "./grid.mjs";
+import { bestGrid, findGrids } from "./grid.mjs";
 import { readClueItems } from "./clues.mjs";
 import { nextDate, printDate } from "./daily.mjs";
 
@@ -14,10 +14,7 @@ export async function readPreviousAnswer(file, puzzle) {
       .getContext("2d")
       .getImageData(0, 0, canvas.width, canvas.height);
     const grids = findGrids(image);
-    const main = grids.reduce(
-      (best, grid) => (!best || grid.score > best.score ? grid : best),
-      null,
-    );
+    const main = bestGrid(grids);
     if (!main || printDate(items, main.bounds) !== nextDate(puzzle.date)) {
       throw Error("Choose the PDF dated one day after this puzzle.");
     }

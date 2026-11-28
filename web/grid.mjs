@@ -188,9 +188,11 @@ export function findGrids(image) {
   return grids;
 }
 
-export function detectGrid(image) {
-  return findGrids(image).reduce(
+export function bestGrid(grids) {
+  return grids.reduce(
     (best, grid) => (!best || grid.score > best.score ? grid : best),
     null,
   );
 }
+
+export const detectGrid = (image) => bestGrid(findGrids(image));

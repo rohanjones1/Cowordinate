@@ -76,11 +76,6 @@ func (t *quickTunnel) start(id string, guest http.Handler) {
 		t.status = tunnelStatus{State: "error", Message: "Could not open a local port for this room."}
 		return
 	}
-	t.startLocked(id, guest, listener)
-}
-
-// The caller owns the mutex and transfers ownership of listener here.
-func (t *quickTunnel) startLocked(id string, guest http.Handler, listener net.Listener) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "cloudflared", "tunnel", "--no-autoupdate", "--url", "http://"+listener.Addr().String())
 	logs, err := cmd.StdoutPipe()

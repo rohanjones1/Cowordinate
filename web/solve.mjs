@@ -725,10 +725,6 @@ export async function solve(id) {
         players();
         paint();
         break;
-      case "error":
-        toast(m.message);
-        ws.close();
-        break;
     }
   }
   function endRoom() {
