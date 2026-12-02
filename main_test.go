@@ -259,8 +259,15 @@ func TestSharedRoom(t *testing.T) {
 		edit(host, 6, "G", false)
 		confirmed(6)
 		send(t, guest, map[string]any{"type": "auto-check", "enabled": false})
-		edit(guest, 7, "H", false)
-		for _, cell := range []int{1, 3, 7} {
+		// The edit that completes the grid correctly tells everyone it is solved.
+		for cell, value := range map[int]string{0: "A", 1: "C", 3: "E", 7: "H"} {
+			edit(guest, cell, value, false)
+		}
+		edit(guest, 8, "I", false)
+		receive(t, host, "solved")
+		receive(t, guest, "solved")
+		edit(guest, 0, "B", false)
+		for _, cell := range []int{1, 3, 7, 8} {
 			edit(guest, cell, "", false)
 		}
 	})
@@ -296,6 +303,27 @@ func TestSharedRoom(t *testing.T) {
 		}
 	}
 
+}
+func TestSolved(t *testing.T) {
+	r := &room{solution: "AB#C", board: Board{Letters: []string{"", "", "", ""}}}
+	for _, test := range []struct {
+		letters []string
+		want    bool
+	}{
+		{[]string{"", "", "", ""}, false},
+		{[]string{"A", "B", "", ""}, false},
+		{[]string{"A", "X", "", "C"}, false},
+		{[]string{"A", "B", "", "C"}, true},
+	} {
+		r.board.Letters = test.letters
+		if r.solved() != test.want {
+			t.Errorf("solved(%q) = %v, want %v", test.letters, !test.want, test.want)
+		}
+	}
+	r.solution = ""
+	if r.solved() {
+		t.Error("solved without an answer key")
+	}
 }
 func TestHostOnlyUpload(t *testing.T) {
 	a := newApp(8080)

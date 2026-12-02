@@ -382,6 +382,26 @@ export async function solve(id) {
     paint();
   }
 
+  function celebrate() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const burst = document.createElement("div");
+    burst.className = "confetti";
+    burst.setAttribute("aria-hidden", "true");
+    const colors = ["#174d3c", "#e9b949", "#e8684a", "#5aa0d8", "#9ad19a"];
+    for (let i = 0; i < 120; i++) {
+      const bit = document.createElement("i");
+      bit.style.left = Math.random() * 100 + "vw";
+      bit.style.background = colors[i % colors.length];
+      bit.style.animationDelay = Math.random() * 0.8 + "s";
+      bit.style.animationDuration = 2 + Math.random() * 1.5 + "s";
+      bit.style.setProperty("--drift", (Math.random() - 0.5) * 30 + "vw");
+      bit.style.setProperty("--spin", (Math.random() - 0.5) * 1440 + "deg");
+      burst.append(bit);
+    }
+    document.body.append(burst);
+    setTimeout(() => burst.remove(), 4500);
+  }
+
   function word() {
     return index?.words[direction][cell];
   }
@@ -683,6 +703,10 @@ export async function solve(id) {
         if (first) grid.focus({ preventScroll: true });
         break;
       }
+      case "solved":
+        checkResult.textContent = "Puzzle solved! 🎉";
+        celebrate();
+        break;
       case "solution-ready":
         hasSolution = true;
         updateSolutionControls();

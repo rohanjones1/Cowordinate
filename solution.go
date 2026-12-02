@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 func validSolution(solution, blocks string) bool {
@@ -60,6 +61,12 @@ type checkResult struct {
 	Incorrect map[int]string `json:"incorrect"`
 	// Correct letters found by this check that are not locked yet.
 	confirmed []int
+}
+
+// Called while the room is locked. Block squares hold "" and open squares one
+// letter, so the joined letters match only when every square is right.
+func (r *room) solved() bool {
+	return r.solution != "" && strings.Join(r.board.Letters, "") == strings.ReplaceAll(r.solution, "#", "")
 }
 
 // Called while the room is locked. Only entered letters can be marked wrong.

@@ -240,9 +240,14 @@ func (r *room) apply(p *peer, m message) {
 		if next != nil {
 			p.position = next
 		}
+		old := r.board.Letters[i]
 		r.board.Letters[i] = m.Value
 		r.board.Updated = time.Now().UTC()
 		r.broadcastEdit(p, i, m.Value, next)
+		// Retyping the same letter must not replay the celebration.
+		if old != m.Value && r.solved() {
+			r.broadcast(map[string]string{"type": "solved"})
+		}
 	}
 }
 func (r *room) connect(conn *websocket.Conn) {
