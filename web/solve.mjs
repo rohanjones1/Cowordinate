@@ -1,6 +1,7 @@
 import { app, el, icon, drawBoard, toast } from "./ui.mjs";
 import {
   adjacentUnfinishedEntry,
+  firstEmptyCell,
   isEntryFilled,
   nextTypingCell,
 } from "./clues.mjs";
@@ -438,7 +439,7 @@ export async function solve(id) {
       body.textContent = text || "See original PDF";
       button.append(numeral, body);
       button.onclick = () => {
-        select(entry.cells[0], entry.direction);
+        select(firstEmptyCell(entry, board.letters), entry.direction);
         grid.focus({ preventScroll: true });
       };
       item.append(button);
@@ -605,7 +606,7 @@ export async function solve(id) {
       );
       if (next) {
         e.preventDefault();
-        select(next.cells[0], next.direction);
+        select(firstEmptyCell(next, board.letters), next.direction);
       }
       return;
     }

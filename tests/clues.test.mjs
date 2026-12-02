@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractClues, adjacentUnfinishedEntry, nextTypingCell } from "../web/clues.mjs";
+import { extractClues, adjacentUnfinishedEntry, firstEmptyCell, nextTypingCell } from "../web/clues.mjs";
 import { indexGrid } from "../web/grid.mjs";
 
 const { entries, words } = indexGrid("....#....", 3, 3);
@@ -98,4 +98,10 @@ test("typing skips filled squares until the word is complete", () => {
   // The last square stays put.
   assert.equal(nextTypingCell(cells, 4, letters("ABCDE")), 4);
   assert.equal(nextTypingCell(cells, 2, letters("ABCDE"), new Set([3, 4])), 2);
+});
+
+test("a clue starts at its first empty square", () => {
+  const entry = { cells: [3, 4, 5] };
+  assert.equal(firstEmptyCell(entry, ["", "", "", "A", "", ""]), 4);
+  assert.equal(firstEmptyCell(entry, ["", "", "", "A", "B", "C"]), 3);
 });

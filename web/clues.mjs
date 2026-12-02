@@ -104,6 +104,11 @@ export function isEntryFilled(entry, letters) {
   return entry.cells.every((cell) => letters[cell]);
 }
 
+// A filled word starts at its first square.
+export function firstEmptyCell(entry, letters) {
+  return entry.cells.find((cell) => !letters[cell]) ?? entry.cells[0];
+}
+
 export function adjacentUnfinishedEntry(entries, current, step, letters) {
   const count = entries.length;
   let index = entries.indexOf(current);
